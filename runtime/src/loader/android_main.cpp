@@ -300,8 +300,11 @@ void record_input() {
     g_rec_buffer += line;
 }
 
+// Botones que pulsa el dedo sobre el mando de pantalla (GameActivity.java): se suman a los del mando físico.
+std::atomic<uint64_t> g_overlay_buttons{0};
+
 void publish() {
-    g_input.buttons = g_key_buttons | g_axis_buttons | g_auto_buttons;
+    g_input.buttons = g_key_buttons | g_axis_buttons | g_auto_buttons | g_overlay_buttons.load();
     record_input();
 }
 
@@ -716,6 +719,35 @@ void on_cmd(android_app* app, int32_t cmd) {
 }
 
 }  // namespace
+
+// GameActivity (Java) llama aquí en el hilo de la interfaz con la máscara de botones del mando de pantalla que tiene
+// pulsados. g_key_buttons lo escribe el hilo de entrada; la lectura desde aquí es de 64 bits alineados, y el siguiente
+// evento de entrada vuelve a calcular la máscara entera.
+extern "C" JNIEXPORT void JNICALL Java_io_github_iamwilmar_catherineport_GameActivity_setOverlayButtons(JNIEnv*, jclass,
+                                                                                                      jlong mask) {
+    g_overlay_buttons.store(static_cast<uint64_t>(mask));
+    publish();
+}
+
+// Stick izquierdo del mando de pantalla: x, y en -32767..32767 (y positivo arriba), como en el mando físico. Solo lo
+// escribe el hilo de la interfaz. Al soltarlo (0, 0) se pone a cero, pero solo si el overlay lo había movido, para no
+// pisar el stick de un mando físico.
+namespace {
+bool g_overlay_stick_on = false;
+}
+
+extern "C" JNIEXPORT void JNICALL Java_io_github_iamwilmar_catherineport_GameActivity_setOverlayStick(JNIEnv*, jclass,
+                                                                                                    jint x, jint y) {
+    if (x || y) {
+        g_input.sticks[0] = x;
+        g_input.sticks[1] = y;
+        g_overlay_stick_on = true;
+    } else if (g_overlay_stick_on) {
+        g_input.sticks[0] = 0;
+        g_input.sticks[1] = 0;
+        g_overlay_stick_on = false;
+    }
+}
 
 // Pantalla completa de verdad: el tema Fullscreen solo quita la barra de estado. Con la navegación de tres botones (o la
 // barra de gestos visible) la de abajo se quedaba encima del juego (lo reportó un jugador con una Retroid Pocket 5).
