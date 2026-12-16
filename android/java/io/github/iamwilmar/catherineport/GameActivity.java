@@ -26,7 +26,7 @@ import java.nio.file.Files;
 // mando físico. Para ocultarlo: un fichero "sin_controles" en la carpeta del juego (la de files/carpeta.txt).
 public final class GameActivity extends NativeActivity {
     // Mismos bits que nn::hid::NpadButton en android_main.cpp (kA, kB, …).
-    private static final long A = 1L << 0, B = 1L << 1, X = 1L << 2, Y = 1L << 3;
+    private static final long BTN_A = 1L << 0, BTN_B = 1L << 1, BTN_X = 1L << 2, BTN_Y = 1L << 3;
     private static final long L = 1L << 6, R = 1L << 7;
     private static final long PLUS = 1L << 10, MINUS = 1L << 11;
     private static final long LEFT = 1L << 12, UP = 1L << 13, RIGHT = 1L << 14, DOWN = 1L << 15;
@@ -140,10 +140,10 @@ public final class GameActivity extends NativeActivity {
                     new Button(DOWN, dx, dy + b, r, 2, null),
                     new Button(LEFT, dx - b, dy, r, 3, null),
                     new Button(RIGHT, dx + b, dy, r, 4, null),
-                    new Button(A, fx + b, fy, r, 0, "A"),
-                    new Button(B, fx, fy + b, r, 0, "B"),
-                    new Button(X, fx, fy - b, r, 0, "X"),
-                    new Button(Y, fx - b, fy, r, 0, "Y"),
+                    new Button(BTN_A, fx + b, fy, r, 0, "A"),
+                    new Button(BTN_B, fx, fy + b, r, 0, "B"),
+                    new Button(BTN_X, fx, fy - b, r, 0, "X"),
+                    new Button(BTN_Y, fx - b, fy, r, 0, "Y"),
                     new Button(L, w * 0.14f, h * 0.14f, shR, 0, "L"),
                     new Button(R, w * 0.86f, h * 0.14f, shR, 0, "R"),
                     new Button(MINUS, w * 0.44f, h * 0.14f, mr, 0, "-"),
