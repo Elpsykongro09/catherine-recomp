@@ -46,7 +46,6 @@ public final class GameActivity extends NativeActivity {
     private PadView pad;
     private boolean hidden;
     private boolean added;
-    private int tokenTries;
     private File logFile;
 
     static void diag(File log, String msg) {
@@ -84,8 +83,8 @@ public final class GameActivity extends NativeActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        // El token de la ventana solo existe cuando la decor view ya está adjunta: se añade cuando ella lo confirme.
-        if (!hidden && !added) getWindow().getDecorView().post(this::addOverlay);
+        // El token de la ventana solo existe cuando la actividad ya está en pantalla.
+        if (!hidden && !added) addOverlay();
     }
 
     @Override
@@ -106,12 +105,7 @@ public final class GameActivity extends NativeActivity {
                     PixelFormat.TRANSLUCENT);
             lp.token = getWindow().getDecorView().getWindowToken();
             if (lp.token == null) {
-                if (tokenTries++ < 20) {
-                    diag(logFile, "aún sin token de ventana, reintento " + tokenTries);
-                    getWindow().getDecorView().postDelayed(this::addOverlay, 100);
-                } else {
-                    diag(logFile, "sin token de ventana tras 20 intentos: no se añade el overlay");
-                }
+                diag(logFile, "sin token de ventana: no se añade el overlay");
                 return;
             }
             lp.setTitle("mando de pantalla");
