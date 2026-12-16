@@ -29,6 +29,7 @@ public final class GameActivity extends NativeActivity {
     // Mismos bits que nn::hid::NpadButton (pad_layout.h).
     static final long BTN_A = 1L << 0, BTN_B = 1L << 1, BTN_X = 1L << 2, BTN_Y = 1L << 3;
     static final long BTN_L = 1L << 6, BTN_R = 1L << 7;
+    static final long BTN_STICK_L = 1L << 4, BTN_STICK_R = 1L << 5, BTN_ZL = 1L << 8, BTN_ZR = 1L << 9;
     static final long BTN_PLUS = 1L << 10, BTN_MINUS = 1L << 11;
     static final long BTN_LEFT = 1L << 12, BTN_UP = 1L << 13, BTN_RIGHT = 1L << 14, BTN_DOWN = 1L << 15;
 
@@ -45,6 +46,7 @@ public final class GameActivity extends NativeActivity {
     private PadView pad;
     private boolean hidden;
     private boolean added;
+    private int tokenTries;
     private File logFile;
 
     static void diag(File log, String msg) {
@@ -82,8 +84,8 @@ public final class GameActivity extends NativeActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        // El token de la ventana solo existe cuando la actividad ya está en pantalla.
-        if (!hidden && !added) addOverlay();
+        // El token de la ventana solo existe cuando la decor view ya está adjunta: se añade cuando ella lo confirme.
+        if (!hidden && !added) getWindow().getDecorView().post(this::addOverlay);
     }
 
     @Override
@@ -104,7 +106,12 @@ public final class GameActivity extends NativeActivity {
                     PixelFormat.TRANSLUCENT);
             lp.token = getWindow().getDecorView().getWindowToken();
             if (lp.token == null) {
-                diag(logFile, "sin token de ventana: no se añade el overlay");
+                if (tokenTries++ < 20) {
+                    diag(logFile, "aún sin token de ventana, reintento " + tokenTries);
+                    getWindow().getDecorView().postDelayed(this::addOverlay, 100);
+                } else {
+                    diag(logFile, "sin token de ventana tras 20 intentos: no se añade el overlay");
+                }
                 return;
             }
             lp.setTitle("mando de pantalla");
@@ -176,28 +183,33 @@ public final class GameActivity extends NativeActivity {
         @Override
         protected void onSizeChanged(int w, int h, int oldw, int oldh) {
             super.onSizeChanged(w, h, oldw, oldh);
-            float s = Math.min(w, h);
-            float b = s * 0.13f, r = b * 0.45f, mr = s * 0.06f, shR = s * 0.075f;
-            stickX = w * 0.10f;
-            stickY = h * 0.66f;
-            stickR = s * 0.16f;
-            float dx = w * 0.33f, dy = h * 0.60f;
-            float fx = w * 0.78f, fy = h * 0.60f;
+            // Mismas fracciones que pad_layout.h: x respecto al ancho, y y radios respecto a la altura.
+            float W = w, H = h;
+            stickX = W * 0.150f;
+            stickY = H * 0.759f;
+            stickR = H * 0.120f;
+            float dx = W * 0.149f, dy = H * 0.424f, arm = H * 0.113f, rd = H * 0.048f;
+            float fx = W * 0.869f, fy = H * 0.763f, farm = H * 0.144f, rf = H * 0.069f;
+            float rs = H * 0.054f;
             buttons = new Button[] {
-                    new Button(BTN_UP, dx, dy - b, r, 1, null),
-                    new Button(BTN_DOWN, dx, dy + b, r, 2, null),
-                    new Button(BTN_LEFT, dx - b, dy, r, 3, null),
-                    new Button(BTN_RIGHT, dx + b, dy, r, 4, null),
-                    new Button(BTN_A, fx + b, fy, r, 0, "A"),
-                    new Button(BTN_B, fx, fy + b, r, 0, "B"),
-                    new Button(BTN_X, fx, fy - b, r, 0, "X"),
-                    new Button(BTN_Y, fx - b, fy, r, 0, "Y"),
-                    new Button(BTN_L, w * 0.14f, h * 0.14f, shR, 0, "L"),
-                    new Button(BTN_R, w * 0.86f, h * 0.14f, shR, 0, "R"),
-                    new Button(BTN_MINUS, w * 0.44f, h * 0.14f, mr, 0, "-"),
-                    new Button(BTN_PLUS, w * 0.56f, h * 0.14f, mr, 0, "+"),
+                    new Button(BTN_UP, dx, dy - arm, rd, 1, null),
+                    new Button(BTN_DOWN, dx, dy + arm, rd, 2, null),
+                    new Button(BTN_LEFT, dx - arm, dy, rd, 3, null),
+                    new Button(BTN_RIGHT, dx + arm, dy, rd, 4, null),
+                    new Button(BTN_A, fx + farm, fy, rf, 0, "A"),
+                    new Button(BTN_B, fx, fy + farm, rf, 0, "B"),
+                    new Button(BTN_X, fx, fy - farm, rf, 0, "X"),
+                    new Button(BTN_Y, fx - farm, fy, rf, 0, "Y"),
+                    new Button(BTN_L, W * 0.055f, H * 0.080f, rs, 0, "L"),
+                    new Button(BTN_R, W * 0.945f, H * 0.080f, rs, 0, "R"),
+                    new Button(BTN_MINUS, W * 0.589f, H * 0.886f, H * 0.046f, 0, "-"),
+                    new Button(BTN_PLUS, W * 0.652f, H * 0.886f, H * 0.046f, 0, "+"),
+                    new Button(BTN_ZL, W * 0.290f, H * 0.189f, rs, 0, "ZL"),
+                    new Button(BTN_ZR, W * 0.746f, H * 0.887f, rs, 0, "ZR"),
+                    new Button(BTN_STICK_L, W * 0.055f, H * 0.580f, H * 0.048f, 0, "L3"),
+                    new Button(BTN_STICK_R, W * 0.858f, H * 0.252f, H * 0.048f, 0, "R3"),
             };
-            text.setTextSize(r * 0.8f);
+            text.setTextSize(rs * 0.6f);
             diag(log, "tamaño del overlay " + w + "x" + h);
         }
 
