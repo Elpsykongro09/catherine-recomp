@@ -16,14 +16,14 @@ adb install -r "$APK" > /dev/null
 echo "installed: $(adb shell dumpsys package "$PKG" | grep -m1 lastUpdateTime | tr -d ' ')"
 adb shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow
 source "$ROOT/tools/datos.sh"
-# As if the folder had been chosen in the start screen: the NativeActivity reads it from there.
+# As if the folder had been chosen in the start screen: the game activity (NativeActivity) reads it from there.
 adb shell "run-as $PKG sh -c 'mkdir -p files && echo $DATA > files/carpeta.txt'"
 if [ -n "${INSTALL_ONLY:-}" ]; then exit 0; fi
 # Without the screen on, Android gives the app no window and the game does not start.
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell rm -f "$DATA/log.txt"
 adb logcat -c
-adb shell am start -n "$PKG/android.app.NativeActivity" > /dev/null && echo "started"
+adb shell am start -n "$PKG/.GameActivity" > /dev/null && echo "started"
 
 # Wait until the game ends, crashes or the watchdog fires.
 for _ in $(seq "$(( ${SECS:-60} / 2 ))"); do
