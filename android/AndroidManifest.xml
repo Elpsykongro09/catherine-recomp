@@ -29,9 +29,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- Exported so tools/apk.sh can open it directly with am start. -->
+        <!-- GameActivity extends NativeActivity and adds the on-screen gamepad (GameActivity.java). Exported so
+             tools/apk.sh can open it directly with am start. -->
         <activity
-            android:name="android.app.NativeActivity"
+            android:name=".GameActivity"
             android:exported="true"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
