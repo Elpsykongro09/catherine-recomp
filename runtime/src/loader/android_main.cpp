@@ -30,6 +30,7 @@
 
 #include "loader/crash.h"
 #include "loader/run.h"
+#include "loader/pad_layout.h"
 #include "nnsdk/host.h"
 #include "nnsdk/rutas.h"
 
@@ -300,12 +301,53 @@ void record_input() {
     g_rec_buffer += line;
 }
 
-// Botones que pulsa el dedo sobre el mando de pantalla (GameActivity.java): se suman a los del mando físico.
+// Mando de pantalla (pad_layout.h): los botones y el stick que pulsan los dedos. Se suman a los del mando físico.
 std::atomic<uint64_t> g_overlay_buttons{0};
+std::atomic<int32_t> g_overlay_lx{0}, g_overlay_ly{0};
+pad::Tracker g_pad_tracker;  // lo usa solo el hilo de entrada (y release_overlay, con g_pad_mutex)
+std::mutex g_pad_mutex;
+bool g_pad_stick_on = false;
 
 void publish() {
     g_input.buttons = g_key_buttons | g_axis_buttons | g_auto_buttons | g_overlay_buttons.load();
     record_input();
+}
+
+// Pasa los dedos que siguen sobre la pantalla por el mando de pantalla y actualiza botones y stick.
+void update_overlay(ANativeWindow* window, const pad::Pointer* pts, int n) {
+    const int w = window ? ANativeWindow_getWidth(window) : 1920;
+    const int h = window ? ANativeWindow_getHeight(window) : 1080;
+    const pad::Layout layout = pad::make_layout(w, h);
+    std::lock_guard lock(g_pad_mutex);
+    const pad::State st = g_pad_tracker.update(layout, pts, n);
+    g_overlay_buttons.store(st.buttons);
+    g_overlay_lx.store(st.lx);
+    g_overlay_ly.store(st.ly);
+    if (st.lx || st.ly) {
+        g_input.sticks[0] = st.lx;
+        g_input.sticks[1] = st.ly;
+        g_pad_stick_on = true;
+    } else if (g_pad_stick_on) {
+        g_input.sticks[0] = 0;
+        g_input.sticks[1] = 0;
+        g_pad_stick_on = false;
+    }
+    publish();
+}
+
+// Al pausar la app (GameActivity.onPause): ningún botón ni stick se queda pulsado.
+void release_overlay() {
+    std::lock_guard lock(g_pad_mutex);
+    g_pad_tracker.reset();
+    g_overlay_buttons.store(0);
+    g_overlay_lx.store(0);
+    g_overlay_ly.store(0);
+    if (g_pad_stick_on) {
+        g_input.sticks[0] = 0;
+        g_input.sticks[1] = 0;
+        g_pad_stick_on = false;
+    }
+    publish();
 }
 
 void* recorder(void*) {
@@ -623,6 +665,25 @@ int32_t on_input(android_app* app, AInputEvent* event) {
     // La pantalla táctil: el toque de un dedo, para el panel del HUD (deslizar de derecha a izquierda: nvn/hud.cpp).
     if (AInputEvent_getType(event) == AINPUT_EVENT_TYPE_MOTION &&
         (AInputEvent_getSource(event) & AINPUT_SOURCE_TOUCHSCREEN) == AINPUT_SOURCE_TOUCHSCREEN) {
+        // Mando de pantalla: todos los dedos que siguen apoyados (el que se levanta ya no cuenta).
+        {
+            const int32_t raw = AMotionEvent_getAction(event);
+            const int32_t masked = raw & AMOTION_EVENT_ACTION_MASK;
+            const size_t lifting = (masked == AMOTION_EVENT_ACTION_UP || masked == AMOTION_EVENT_ACTION_POINTER_UP)
+                                       ? static_cast<size_t>((raw & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
+                                                             AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT)
+                                       : static_cast<size_t>(-1);
+            pad::Pointer pts[16];
+            int n = 0;
+            if (masked != AMOTION_EVENT_ACTION_CANCEL) {
+                const size_t count = AMotionEvent_getPointerCount(event);
+                for (size_t i = 0; i < count && n < 16; i++) {
+                    if (i == lifting) continue;
+                    pts[n++] = {AMotionEvent_getPointerId(event, i), AMotionEvent_getX(event, i), AMotionEvent_getY(event, i)};
+                }
+            }
+            update_overlay(app->window, pts, n);
+        }
         const int32_t action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
         const uint64_t point = static_cast<uint64_t>(static_cast<uint32_t>(std::lround(AMotionEvent_getY(event, 0)))) << 32 |
                                static_cast<uint32_t>(std::lround(AMotionEvent_getX(event, 0)));
@@ -720,33 +781,21 @@ void on_cmd(android_app* app, int32_t cmd) {
 
 }  // namespace
 
-// GameActivity (Java) llama aquí en el hilo de la interfaz con la máscara de botones del mando de pantalla que tiene
-// pulsados. g_key_buttons lo escribe el hilo de entrada; la lectura desde aquí es de 64 bits alineados, y el siguiente
-// evento de entrada vuelve a calcular la máscara entera.
-extern "C" JNIEXPORT void JNICALL Java_io_github_iamwilmar_catherineport_GameActivity_setOverlayButtons(JNIEnv*, jclass,
-                                                                                                      jlong mask) {
-    g_overlay_buttons.store(static_cast<uint64_t>(mask));
-    publish();
+// GameActivity (Java) dibuja el mando leyendo estos valores; los toques llegan por el loader (update_overlay).
+extern "C" JNIEXPORT jlong JNICALL Java_io_github_iamwilmar_catherineport_GameActivity_overlayButtons(JNIEnv*, jclass) {
+    return static_cast<jlong>(g_overlay_buttons.load());
 }
 
-// Stick izquierdo del mando de pantalla: x, y en -32767..32767 (y positivo arriba), como en el mando físico. Solo lo
-// escribe el hilo de la interfaz. Al soltarlo (0, 0) se pone a cero, pero solo si el overlay lo había movido, para no
-// pisar el stick de un mando físico.
-namespace {
-bool g_overlay_stick_on = false;
+extern "C" JNIEXPORT jint JNICALL Java_io_github_iamwilmar_catherineport_GameActivity_overlayStickX(JNIEnv*, jclass) {
+    return g_overlay_lx.load();
 }
 
-extern "C" JNIEXPORT void JNICALL Java_io_github_iamwilmar_catherineport_GameActivity_setOverlayStick(JNIEnv*, jclass,
-                                                                                                    jint x, jint y) {
-    if (x || y) {
-        g_input.sticks[0] = x;
-        g_input.sticks[1] = y;
-        g_overlay_stick_on = true;
-    } else if (g_overlay_stick_on) {
-        g_input.sticks[0] = 0;
-        g_input.sticks[1] = 0;
-        g_overlay_stick_on = false;
-    }
+extern "C" JNIEXPORT jint JNICALL Java_io_github_iamwilmar_catherineport_GameActivity_overlayStickY(JNIEnv*, jclass) {
+    return g_overlay_ly.load();
+}
+
+extern "C" JNIEXPORT void JNICALL Java_io_github_iamwilmar_catherineport_GameActivity_releaseOverlay(JNIEnv*, jclass) {
+    release_overlay();
 }
 
 // Pantalla completa de verdad: el tema Fullscreen solo quita la barra de estado. Con la navegación de tres botones (o la
