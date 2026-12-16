@@ -10,6 +10,7 @@ namespace pad {
 
 constexpr uint64_t kA = 1ull << 0, kB = 1ull << 1, kX = 1ull << 2, kY = 1ull << 3;
 constexpr uint64_t kL = 1ull << 6, kR = 1ull << 7, kPlus = 1ull << 10, kMinus = 1ull << 11;
+constexpr uint64_t kStickL = 1ull << 4, kStickR = 1ull << 5, kZL = 1ull << 8, kZR = 1ull << 9;
 constexpr uint64_t kLeft = 1ull << 12, kUp = 1ull << 13, kRight = 1ull << 14, kDown = 1ull << 15;
 
 struct Button {
@@ -19,7 +20,7 @@ struct Button {
 
 struct Layout {
     float stick_x, stick_y, stick_r;
-    Button buttons[12];
+    Button buttons[18];
     int count;
 };
 
@@ -34,28 +35,29 @@ struct State {
     int32_t lx = 0, ly = 0;  // stick izquierdo: -32767..32767, y positivo arriba
 };
 
-// Medidas relativas a la pantalla en horizontal: s es la altura (o el ancho si fuera más corta).
+// Layout tomado de la pantalla de edición de otra app de mandos (la posición por defecto de sus botones), pasado a
+// fracciones de la pantalla: x respecto al ancho, y respecto a la altura. Los radios son fracciones de la altura.
 inline Layout make_layout(int w, int h) {
     Layout L{};
     const float W = static_cast<float>(w), H = static_cast<float>(h);
-    const float s = W < H ? W : H;
-    const float b = s * 0.13f;     // distancia del centro de la cruceta / de los botones
-    const float r = b * 0.45f;     // radio de cada botón de la cruceta y de los de cara
-    const float mr = s * 0.06f;    // + y -
-    const float shR = s * 0.075f;  // L y R
-    L.stick_x = W * 0.10f;
-    L.stick_y = H * 0.66f;
-    L.stick_r = s * 0.16f;
-    const float dx = W * 0.33f, dy = H * 0.60f;  // cruceta
-    const float fx = W * 0.78f, fy = H * 0.60f;  // A B X Y
-    const Button list[12] = {
-            {kUp, dx, dy - b, r},          {kDown, dx, dy + b, r},        {kLeft, dx - b, dy, r},
-            {kRight, dx + b, dy, r},       {kA, fx + b, fy, r},           {kB, fx, fy + b, r},
-            {kX, fx, fy - b, r},           {kY, fx - b, fy, r},           {kL, W * 0.14f, H * 0.14f, shR},
-            {kR, W * 0.86f, H * 0.14f, shR}, {kMinus, W * 0.44f, H * 0.14f, mr}, {kPlus, W * 0.56f, H * 0.14f, mr},
+    L.stick_x = W * 0.150f;
+    L.stick_y = H * 0.759f;
+    L.stick_r = H * 0.120f;
+    // Cruceta (centro y brazos) y botones de cara (centro y brazos).
+    const float dx = W * 0.149f, dy = H * 0.424f, arm = H * 0.113f, rd = H * 0.048f;
+    const float fx = W * 0.869f, fy = H * 0.763f, farm = H * 0.144f, rf = H * 0.069f;
+    const float rs = H * 0.054f;  // L, R, ZL, ZR
+    const Button list[18] = {
+            {kUp, dx, dy - arm, rd},         {kDown, dx, dy + arm, rd},         {kLeft, dx - arm, dy, rd},
+            {kRight, dx + arm, dy, rd},      {kA, fx + farm, fy, rf},           {kB, fx, fy + farm, rf},
+            {kX, fx, fy - farm, rf},         {kY, fx - farm, fy, rf},           {kL, W * 0.055f, H * 0.080f, rs},
+            {kR, W * 0.945f, H * 0.080f, rs}, {kMinus, W * 0.589f, H * 0.886f, H * 0.046f},
+            {kPlus, W * 0.652f, H * 0.886f, H * 0.046f},
+            {kZL, W * 0.290f, H * 0.189f, rs}, {kZR, W * 0.746f, H * 0.887f, rs},
+            {kStickL, W * 0.055f, H * 0.580f, H * 0.048f}, {kStickR, W * 0.858f, H * 0.252f, H * 0.048f},
     };
-    for (int i = 0; i < 12; i++) L.buttons[i] = list[i];
-    L.count = 12;
+    for (int i = 0; i < 16; i++) L.buttons[i] = list[i];
+    L.count = 16;
     return L;
 }
 
