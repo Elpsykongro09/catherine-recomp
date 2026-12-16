@@ -7,12 +7,14 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 
 import java.io.File;
+import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.file.Files;
 
@@ -37,13 +39,44 @@ public final class GameActivity extends NativeActivity {
 
     private PadView pad;
 
+    // DIAGNÓSTICO (versión de prueba): con DIAG = true se escribe overlay_log.txt en la carpeta del juego y el borde del
+    // mando se dibuja en rojo. Para la versión final, poner DIAG = false.
+    static final boolean DIAG = true;
+
+    static void diag(File log, String msg) {
+        if (!DIAG || log == null) return;
+        try (FileWriter w = new FileWriter(log, true)) {
+            w.write(System.currentTimeMillis() + " " + msg + "\n");
+        } catch (IOException e) {
+            // sin registro: nada más que hacer
+        }
+    }
+
+    private File gameFolder() {
+        try {
+            String path = new String(Files.readAllBytes(new File(getFilesDir(), "carpeta.txt").toPath())).trim();
+            if (!path.isEmpty()) return new File(path);
+        } catch (IOException e) {
+            // sin carpeta guardada
+        }
+        return getFilesDir();
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (!hiddenByUser()) {
-            pad = new PadView(this);
-            addContentView(pad, new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        File log = new File(gameFolder(), "overlay_log.txt");
+        boolean hidden = hiddenByUser();
+        diag(log, "inicio: android " + Build.VERSION.SDK_INT + ", modelo " + Build.MODEL + ", sin_controles=" + hidden);
+        if (!hidden) {
+            try {
+                pad = new PadView(this, log);
+                addContentView(pad, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                diag(log, "overlay añadido");
+            } catch (Throwable t) {
+                diag(log, "error al añadir el overlay: " + t);
+            }
         }
     }
 
@@ -93,6 +126,10 @@ public final class GameActivity extends NativeActivity {
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path arrow = new Path();
+        private final Paint debug = new Paint();
+        private final File log;
+        private boolean loggedDraw = false;
+        private int touches = 0;
         private Button[] buttons = new Button[0];
 
         // Stick izquierdo: centro, radio de la base y dónde está el dedo que lo mueve (-1: ninguno).
@@ -104,8 +141,12 @@ public final class GameActivity extends NativeActivity {
         private int sentX = 0, sentY = 0;
         private long sentButtons = 0;
 
-        PadView(Context context) {
+        PadView(Context context, File log) {
             super(context);
+            this.log = log;
+            debug.setStyle(Paint.Style.STROKE);
+            debug.setStrokeWidth(6f);
+            debug.setColor(Color.RED);
             setBackgroundColor(Color.TRANSPARENT);
             stroke.setStyle(Paint.Style.STROKE);
             stroke.setStrokeWidth(4f);
@@ -150,10 +191,18 @@ public final class GameActivity extends NativeActivity {
                     new Button(PLUS, w * 0.56f, h * 0.14f, mr, 0, "+"),
             };
             text.setTextSize(r * 0.8f);
+            diag(log, "tamaño de la vista " + w + "x" + h);
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
+            if (DIAG) {
+                if (!loggedDraw) {
+                    loggedDraw = true;
+                    diag(log, "primer dibujo del overlay");
+                }
+                canvas.drawRect(3, 3, getWidth() - 3, getHeight() - 3, debug);
+            }
             // Stick: base y mando dentro de la base.
             fill.setColor(Color.argb(45, 255, 255, 255));
             canvas.drawCircle(stickX, stickY, stickR, fill);
@@ -237,6 +286,8 @@ public final class GameActivity extends NativeActivity {
             if (mask != sentButtons) { sentButtons = mask; setOverlayButtons(mask); }
             if (sx != sentX || sy != sentY) { sentX = sx; sentY = sy; setOverlayStick(sx, sy); }
             if (mask != pressed) pressed = mask;
+            if (DIAG && touches++ < 40)
+                diag(log, "toque acción " + action + " x=" + (int) e.getX(0) + " y=" + (int) e.getY(0) + " botones=" + mask);
             invalidate();
             return stickId != -1 || mask != 0 || inStick(e.getX(0), e.getY(0));
         }
