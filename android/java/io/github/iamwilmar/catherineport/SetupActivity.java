@@ -1,7 +1,6 @@
 package io.github.iamwilmar.catherineport;
 
 import android.app.Activity;
-import android.app.NativeActivity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -230,7 +229,7 @@ public final class SetupActivity extends Activity {
     }
 
     private void startGame() {
-        startActivity(new Intent(this, NativeActivity.class));
+        startActivity(new Intent(this, GameActivity.class));
         finish();
     }
 
